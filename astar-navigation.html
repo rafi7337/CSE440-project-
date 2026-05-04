@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A* Indoor Navigation</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap");
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg: #0d0f0e;
+        --surface: #161918;
+        --border: #252a27;
+        --green: #1fd97e;
+        --red: #f05454;
+        --amber: #f0a832;
+        --blue: #4a9eff;
+        --muted: #4a5550;
+        --text: #c8d4ce;
+        --dim: #6b7a74;
+        --cell: #12110f;
+        --wall: #2a3028;
+      }
+
+      html,
+      body {
+        height: 100%;
+        overflow: hidden;
+      }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        padding: 10px 12px 8px;
+        gap: 8px;
+      }
+
+      /* ── Header ── */
+      header {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+      header h1 {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--green);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      header span {
+        color: var(--dim);
+        font-size: 10px;
+      }
+
+      /* ── Main area ── */
+      .main {
+        display: grid;
+        grid-template-columns: 1fr 190px;
+        gap: 10px;
+        flex: 1;
+        min-height: 0;
+      }
+
+      /* ── Canvas ── */
+      #canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: crosshair;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        image-rendering: pixelated;
+      }
+
+      /* ── Sidebar ── */
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        overflow: hidden;
+        min-height: 0;
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      /* Instructions panel gets leftover space */
+      .panel.instructions {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .panel-label {
+        font-size: 9px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim);
+        padding-bottom: 5px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+      /* Mode buttons */
+      .mode-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 3px;
+      }
+
+      button {
+        font-family: inherit;
+        font-size: 11px;
+        padding: 5px 6px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: transparent;
+        color: var(--dim);
+        cursor: pointer;
+        transition: all 0.1s;
+        text-align: center;
+        white-space: nowrap;
+      }
+      button:hover {
+        border-color: var(--muted);
+        color: var(--text);
+      }
+      button.active {
+        background: color-mix(
+          in srgb,
+          var(--accent, var(--green)) 12%,
+          transparent
+        );
+        border-color: var(--accent, var(--green));
+        color: var(--accent, var(--green));
+      }
+
+      #btn-wall {
+        --accent: var(--muted);
+      }
+      #btn-start {
+        --accent: var(--green);
+      }
+      #btn-goal {
+        --accent: var(--red);
+      }
+      #btn-erase {
+        --accent: var(--amber);
+      }
+      #btn-obstacle {
+        --accent: var(--amber);
+      }
+
+      .run-btn {
+        width: 100%;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 7px;
+        border-color: var(--green);
+        color: var(--green);
+        letter-spacing: 0.05em;
+      }
+      .run-btn.running {
+        background: color-mix(in srgb, var(--green) 10%, transparent);
+        animation: pulse-border 1.4s ease-in-out infinite;
+      }
+      @keyframes pulse-border {
+        0%,
+        100% {
+          border-color: var(--green);
+        }
+        50% {
+          border-color: color-mix(in srgb, var(--green) 40%, transparent);
+        }
+      }
+      .secondary-btn {
+        width: 100%;
+        color: var(--dim);
+      }
+
+      /* Speed */
+      input[type="range"] {
+        -webkit-appearance: none;
+        width: 100%;
+        height: 3px;
+        background: var(--border);
+        border-radius: 2px;
+        outline: none;
+        border: none;
+        cursor: pointer;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 11px;
+        height: 11px;
+        background: var(--green);
+        border-radius: 50%;
+      }
+
+      /* Stats */
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .stat {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .stat-val {
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1;
+      }
+      .stat-lbl {
+        font-size: 9px;
+        color: var(--dim);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      /* Toggle */
+      .toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        color: var(--dim);
+      }
+      .toggle {
+        position: relative;
+        width: 26px;
+        height: 15px;
+        flex-shrink: 0;
+      }
+      .toggle input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .toggle-track {
+        position: absolute;
+        inset: 0;
+        background: var(--border);
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      .toggle-track::after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 2px;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--dim);
+        transition:
+          transform 0.2s,
+          background 0.2s;
+      }
+      .toggle input:checked + .toggle-track {
+        background: color-mix(in srgb, var(--green) 25%, transparent);
+      }
+      .toggle input:checked + .toggle-track::after {
+        transform: translateX(11px);
+        background: var(--green);
+      }
+
+      /* Instructions list */
+      .instr-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+      .instr-list::-webkit-scrollbar {
+        width: 3px;
+      }
+      .instr-list::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .instr-list::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 2px;
+      }
+
+      .instr-row {
+        display: flex;
+        gap: 7px;
+        align-items: flex-start;
+      }
+      .instr-key {
+        font-size: 9px;
+        font-weight: 600;
+        padding: 2px 5px;
+        border-radius: 2px;
+        border: 1px solid;
+        white-space: nowrap;
+        flex-shrink: 0;
+        line-height: 1.4;
+      }
+      .instr-desc {
+        font-size: 9.5px;
+        color: var(--dim);
+        line-height: 1.45;
+      }
+
+      .key-wall {
+        color: var(--muted);
+        border-color: var(--muted);
+      }
+      .key-start {
+        color: var(--green);
+        border-color: var(--green);
+      }
+      .key-goal {
+        color: var(--red);
+        border-color: var(--red);
+      }
+      .key-erase {
+        color: var(--amber);
+        border-color: var(--amber);
+      }
+      .key-run {
+        color: var(--green);
+        border-color: var(--green);
+      }
+      .key-new {
+        color: var(--blue);
+        border-color: var(--blue);
+      }
+      .key-tip {
+        color: var(--dim);
+        border-color: var(--border);
+      }
+
+      /* Status bar */
+      #status {
+        flex-shrink: 0;
+        padding-top: 6px;
+        border-top: 1px solid var(--border);
+        color: var(--dim);
+        font-size: 10px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      #status::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--dim);
+        flex-shrink: 0;
+        transition: background 0.3s;
+      }
+      #status.running::before {
+        background: var(--green);
+        animation: blink 1s infinite;
+      }
+      #status.success::before {
+        background: var(--green);
+      }
+      #status.error::before {
+        background: var(--red);
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0.3;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>A* Indoor Navigation</h1>
+      <span>dynamic obstacle replanning · simulation</span>
+    </header>
+
+    <div class="main">
+      <canvas id="canvas"></canvas>
+
+      <div class="sidebar">
+        <div class="panel">
+          <div class="panel-label">Draw mode</div>
+          <div class="mode-group">
+            <button id="btn-wall" onclick="setMode('wall')" class="active">
+              Wall
+            </button>
+            <button id="btn-start" onclick="setMode('start')">Start</button>
+            <button id="btn-goal" onclick="setMode('goal')">Goal</button>
+            <button
+              id="btn-obstacle"
+              onclick="setMode('obstacle')"
+              style="grid-column: span 2"
+            >
+              + Obstacle
+            </button>
+            <button id="btn-erase" onclick="setMode('erase')">Erase</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-label">Simulation</div>
+          <button class="run-btn" id="btn-run" onclick="toggleRun()">
+            ▶ RUN
+          </button>
+          <button class="secondary-btn" onclick="reset()">Reset grid</button>
+          <button class="secondary-btn" onclick="generateRooms()">
+            New floor plan
+          </button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-label">Settings</div>
+          <div class="toggle-row">
+            <span>Dyn. obstacles</span>
+            <label class="toggle">
+              <input type="checkbox" id="chk-obs" checked />
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font-size: 10px; color: var(--dim)">Speed</span>
+            <input type="range" id="speed" min="1" max="10" value="5" />
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-label">Stats</div>
+          <div class="stats">
+            <div class="stat">
+              <span class="stat-val" id="st-steps">0</span
+              ><span class="stat-lbl">Steps</span>
+            </div>
+            <div class="stat">
+              <span class="stat-val" id="st-replans">0</span
+              ><span class="stat-lbl">Replans</span>
+            </div>
+            <div class="stat">
+              <span class="stat-val" id="st-path">—</span
+              ><span class="stat-lbl">Path</span>
+            </div>
+            <div class="stat">
+              <span class="stat-val" id="st-obs">0</span
+              ><span class="stat-lbl">Obs.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Instructions panel fills remaining space -->
+        <div class="panel instructions">
+          <div class="panel-label">How to use</div>
+          <div class="instr-list">
+            <div class="instr-row">
+              <span class="instr-key key-wall">Wall</span>
+              <span class="instr-desc"
+                >Click or drag to draw walls on the grid</span
+              >
+            </div>
+            <div class="instr-row">
+              <span
+                class="instr-key key-erase"
+                style="color: var(--amber); border-color: var(--amber)"
+                >+ Obs</span
+              >
+              <span class="instr-desc"
+                >Click or drag to place moving obstacles (amber dots)</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-start">Start</span>
+              <span class="instr-desc"
+                >Click any open cell to move the green agent</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-goal">Goal</span>
+              <span class="instr-desc"
+                >Click any open cell to move the red ▲ target</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-erase">Erase</span>
+              <span class="instr-desc"
+                >Click or drag to remove walls or obstacles</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-run">▶ RUN</span>
+              <span class="instr-desc"
+                >Start the A* pathfinding simulation; click again to pause</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-new">New plan</span>
+              <span class="instr-desc"
+                >Generate a random multi-room floor layout</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-tip">Tip</span>
+              <span class="instr-desc"
+                >Yellow dots are moving obstacles — the agent replans
+                automatically when blocked</span
+              >
+            </div>
+            <div class="instr-row">
+              <span class="instr-key key-tip">Tip</span>
+              <span class="instr-desc"
+                >Toggle <em style="color: var(--text)">Dyn. obstacles</em> off
+                for a static maze; use the speed slider to slow down or speed
+                up</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="status">Draw walls then click RUN</div>
+
+    <script>
+      const COLS = 30,
+        ROWS = 22;
+      const EMPTY = 0,
+        WALL = 1;
+
+      let grid = [],
+        agent = { r: 2, c: 2 },
+        goal = { r: ROWS - 3, c: COLS - 3 };
+      let path = [],
+        explored = new Set();
+      let running = false,
+        timer = null,
+        editMode = "wall";
+      let steps = 0,
+        replans = 0;
+      let obstacles = [];
+      let painting = false;
+      let tickCount = 0;
+
+      // ─── A* ───────────────────────────────────────────────────────────────────────
+      function astar(sr, sc, gr, gc) {
+        const h = (r, c) => Math.abs(r - gr) + Math.abs(c - gc);
+        const key = (r, c) => r * 1000 + c;
+        const open = [{ r: sr, c: sc, f: h(sr, sc) }];
+        const g = new Map([[key(sr, sc), 0]]);
+        const from = new Map();
+        const closed = new Set();
+        const exp = new Set();
+
+        while (open.length) {
+          open.sort((a, b) => a.f - b.f);
+          const { r, c } = open.shift();
+          const k = key(r, c);
+          if (r === gr && c === gc) {
+            const result = [];
+            let cur = k;
+            while (from.has(cur)) {
+              result.unshift(cur);
+              cur = from.get(cur);
+            }
+            return {
+              path: result.map((k) => ({
+                r: Math.floor(k / 1000),
+                c: k % 1000,
+              })),
+              exp,
+            };
+          }
+          if (closed.has(k)) continue;
+          closed.add(k);
+          exp.add(r * COLS + c);
+          for (const [dr, dc] of [
+            [-1, 0],
+            [1, 0],
+            [0, -1],
+            [0, 1],
+          ]) {
+            const nr = r + dr,
+              nc = c + dc;
+            if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+            if (grid[nr][nc] === WALL) continue;
+            if (obstacles.some((o) => o.r === nr && o.c === nc)) continue;
+            const nk = key(nr, nc);
+            if (closed.has(nk)) continue;
+            const ng = (g.get(k) || 0) + 1;
+            if (!g.has(nk) || ng < g.get(nk)) {
+              g.set(nk, ng);
+              from.set(nk, k);
+              open.push({ r: nr, c: nc, f: ng + h(nr, nc) });
+            }
+          }
+        }
+        return { path: null, exp };
+      }
+
+      function replan() {
+        const { path: p, exp } = astar(agent.r, agent.c, goal.r, goal.c);
+        path = p || [];
+        explored = exp;
+      }
+
+      // ─── Obstacles ────────────────────────────────────────────────────────────────
+      function spawnObstacles() {
+        obstacles = [];
+        const dirs = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ];
+        for (let i = 0; i < 6; i++) {
+          let r,
+            c,
+            tries = 0;
+          do {
+            r = 1 + Math.floor(Math.random() * (ROWS - 2));
+            c = 1 + Math.floor(Math.random() * (COLS - 2));
+            tries++;
+          } while (
+            (grid[r][c] !== EMPTY ||
+              Math.abs(r - agent.r) + Math.abs(c - agent.c) < 5) &&
+            tries < 100
+          );
+          const d = dirs[i % 4];
+          obstacles.push({ r, c, dr: d[0], dc: d[1] });
+        }
+      }
+
+      function moveObstacles() {
+        const dirs = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ];
+        const obsSet = new Set(obstacles.map((o) => o.r * COLS + o.c));
+        for (const o of obstacles) {
+          if (Math.random() < 0.25) {
+            const d = dirs[Math.floor(Math.random() * 4)];
+            o.dr = d[0];
+            o.dc = d[1];
+          }
+          const nr = o.r + o.dr,
+            nc = o.c + o.dc;
+          const blocked =
+            nr <= 0 ||
+            nr >= ROWS - 1 ||
+            nc <= 0 ||
+            nc >= COLS - 1 ||
+            grid[nr][nc] === WALL ||
+            (nr === agent.r && nc === agent.c) ||
+            (nr === goal.r && nc === goal.c) ||
+            obsSet.has(nr * COLS + nc);
+          if (!blocked) {
+            obsSet.delete(o.r * COLS + o.c);
+            o.r = nr;
+            o.c = nc;
+            obsSet.add(o.r * COLS + o.c);
+          }
+        }
+      }
+
+      function pathBlocked() {
+        if (!path.length) return true;
+        const obsSet = new Set(obstacles.map((o) => o.r * COLS + o.c));
+        return path.some(
+          (p) => grid[p.r][p.c] === WALL || obsSet.has(p.r * COLS + p.c),
+        );
+      }
+
+      // ─── Simulation tick ──────────────────────────────────────────────────────────
+      function tick() {
+        const spd = +document.getElementById("speed").value;
+        const dynEnabled = document.getElementById("chk-obs").checked;
+        tickCount++;
+
+        if (dynEnabled && tickCount % Math.max(1, 11 - spd) === 0) {
+          moveObstacles();
+          if (pathBlocked()) {
+            replans++;
+            replan();
+          }
+        }
+
+        if (!path.length) {
+          replan();
+          if (!path.length) {
+            setStatus(
+              "No path — obstacles may be blocking all routes.",
+              "error",
+            );
+            stopRun();
+            draw();
+            return;
+          }
+          replans++;
+        }
+
+        const next = path[0];
+        const obsSet = new Set(obstacles.map((o) => o.r * COLS + o.c));
+        if (obsSet.has(next.r * COLS + next.c)) {
+          replans++;
+          replan();
+          draw();
+          updateStats();
+          return;
+        }
+
+        path.shift();
+        agent = { r: next.r, c: next.c };
+        steps++;
+
+        if (agent.r === goal.r && agent.c === goal.c) {
+          setStatus(
+            `Goal reached in ${steps} steps with ${replans} replans.`,
+            "success",
+          );
+          stopRun();
+          draw();
+          updateStats();
+          return;
+        }
+
+        updateStats();
+        draw();
+      }
+
+      // ─── Run control ──────────────────────────────────────────────────────────────
+      function toggleRun() {
+        if (running) stopRun();
+        else startRun();
+      }
+
+      function startRun() {
+        replan();
+        replans = 1;
+        if (!path.length) {
+          setStatus("No path found from start to goal.", "error");
+          draw();
+          return;
+        }
+        running = true;
+        const btn = document.getElementById("btn-run");
+        btn.textContent = "⏸ PAUSE";
+        btn.classList.add("running");
+        document.querySelector("#status").classList.add("running");
+        setStatus("Navigating…", "running");
+        const spd = +document.getElementById("speed").value;
+        timer = setInterval(tick, Math.max(25, 200 - spd * 18));
+        updateStats();
+        draw();
+      }
+
+      function stopRun() {
+        running = false;
+        clearInterval(timer);
+        timer = null;
+        const btn = document.getElementById("btn-run");
+        btn.textContent = "▶ RUN";
+        btn.classList.remove("running");
+        document.querySelector("#status").classList.remove("running");
+      }
+
+      // ─── Grid building ────────────────────────────────────────────────────────────
+      function makeGrid() {
+        grid = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+        for (let c = 0; c < COLS; c++) {
+          grid[0][c] = WALL;
+          grid[ROWS - 1][c] = WALL;
+        }
+        for (let r = 0; r < ROWS; r++) {
+          grid[r][0] = WALL;
+          grid[r][COLS - 1] = WALL;
+        }
+      }
+
+      function generateRooms() {
+        stopRun();
+        makeGrid();
+        const rooms = [
+          [2, 2, 10, 10],
+          [2, 13, 10, 9],
+          [12, 2, 9, 10],
+          [12, 13, 9, 9],
+        ];
+        for (const [sr, sc, h, w] of rooms) {
+          for (let r = sr; r < sr + h && r < ROWS - 1; r++) {
+            if (grid[r]) {
+              grid[r][sc] = WALL;
+              grid[r][sc + w - 1] = WALL;
+            }
+          }
+          for (let c = sc; c < sc + w && c < COLS - 1; c++) {
+            grid[sr][c] = WALL;
+            if (sr + h - 1 < ROWS) grid[sr + h - 1][c] = WALL;
+          }
+          const mr = sr + Math.floor(h / 2),
+            mc = sc + Math.floor(w / 2);
+          if (mr > 0 && mr < ROWS - 1) grid[mr][sc] = EMPTY;
+          if (mc > 0 && mc < COLS - 1) grid[sr + h - 1][mc] = EMPTY;
+        }
+        agent = { r: 3, c: 3 };
+        goal = { r: ROWS - 3, c: COLS - 3 };
+        path = [];
+        explored = new Set();
+        steps = 0;
+        replans = 0;
+        tickCount = 0;
+        spawnObstacles();
+        updateStats();
+        draw();
+      }
+
+      function reset() {
+        stopRun();
+        makeGrid();
+        agent = { r: 2, c: 2 };
+        goal = { r: ROWS - 3, c: COLS - 3 };
+        path = [];
+        explored = new Set();
+        steps = 0;
+        replans = 0;
+        tickCount = 0;
+        obstacles = [];
+        updateStats();
+        setStatus("Grid reset. Draw walls then RUN.", "");
+        draw();
+      }
+
+      // ─── UI helpers ───────────────────────────────────────────────────────────────
+      function updateStats() {
+        document.getElementById("st-steps").textContent = steps;
+        document.getElementById("st-replans").textContent = replans;
+        document.getElementById("st-path").textContent = path.length || "—";
+        document.getElementById("st-obs").textContent = obstacles.length;
+      }
+
+      function setStatus(msg, cls = "") {
+        const el = document.getElementById("status");
+        el.textContent = msg;
+        el.className = cls;
+      }
+
+      function setMode(m) {
+        editMode = m;
+        document
+          .querySelectorAll(".mode-group button")
+          .forEach((b) => b.classList.toggle("active", b.id === "btn-" + m));
+      }
+
+      // ─── Canvas drawing ───────────────────────────────────────────────────────────
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+
+      function draw() {
+        const W = canvas.clientWidth,
+          H = canvas.clientHeight;
+        if (canvas.width !== W || canvas.height !== H) {
+          canvas.width = W;
+          canvas.height = H;
+        }
+        const cs = Math.min(W / COLS, H / ROWS);
+        const offX = (W - cs * COLS) / 2;
+        const offY = (H - cs * ROWS) / 2;
+
+        ctx.clearRect(0, 0, W, H);
+
+        const obsSet = new Set(obstacles.map((o) => o.r * COLS + o.c));
+        const pathSet = new Set(path.map((p) => p.r * COLS + p.c));
+
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const x = offX + c * cs,
+              y = offY + r * cs;
+            const k = r * COLS + c;
+            let fill = "#0d0f0e";
+            if (grid[r][c] === WALL) fill = "#1e2420";
+            else if (obsSet.has(k)) fill = "rgba(240,168,50,0.2)";
+            else if (explored.has(k)) fill = "rgba(31,217,126,0.06)";
+            if (pathSet.has(k)) fill = "rgba(74,158,255,0.22)";
+
+            ctx.fillStyle = fill;
+            ctx.fillRect(x, y, cs, cs);
+
+            if (grid[r][c] !== WALL) {
+              ctx.strokeStyle = "rgba(255,255,255,0.03)";
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect(x, y, cs, cs);
+            }
+          }
+        }
+
+        // obstacle dots
+        for (const o of obstacles) {
+          const x = offX + o.c * cs,
+            y = offY + o.r * cs;
+          const cx2 = x + cs / 2,
+            cy2 = y + cs / 2;
+          ctx.fillStyle = "#f0a832";
+          ctx.beginPath();
+          ctx.arc(cx2, cy2, cs * 0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(240,168,50,0.5)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx2, cy2);
+          ctx.lineTo(cx2 + o.dc * cs * 0.4, cy2 + o.dr * cs * 0.4);
+          ctx.stroke();
+        }
+
+        // path dots
+        for (let i = 0; i < path.length; i++) {
+          const { r, c } = path[i];
+          const alpha = 0.3 + 0.5 * (i / Math.max(path.length, 1));
+          ctx.fillStyle = `rgba(74,158,255,${alpha})`;
+          ctx.beginPath();
+          ctx.arc(
+            offX + c * cs + cs / 2,
+            offY + r * cs + cs / 2,
+            cs * 0.18,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+
+        // goal triangle
+        const gx = offX + goal.c * cs + cs / 2,
+          gy = offY + goal.r * cs + cs / 2,
+          gs = cs * 0.38;
+        ctx.fillStyle = "#f05454";
+        ctx.shadowColor = "#f05454";
+        ctx.shadowBlur = cs * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - gs);
+        ctx.lineTo(gx + gs * 0.7, gy + gs * 0.55);
+        ctx.lineTo(gx - gs * 0.7, gy + gs * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // agent circle
+        const ax = offX + agent.c * cs + cs / 2,
+          ay = offY + agent.r * cs + cs / 2,
+          ar = cs * 0.36;
+        ctx.fillStyle = "rgba(31,217,126,0.15)";
+        ctx.beginPath();
+        ctx.arc(ax, ay, ar + cs * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#1fd97e";
+        ctx.shadowColor = "#1fd97e";
+        ctx.shadowBlur = cs * 0.6;
+        ctx.beginPath();
+        ctx.arc(ax, ay, ar, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // ─── Mouse / touch input ──────────────────────────────────────────────────────
+      function getCell(e) {
+        const rect = canvas.getBoundingClientRect();
+        const W = canvas.clientWidth,
+          H = canvas.clientHeight;
+        const cs = Math.min(W / COLS, H / ROWS);
+        const offX = (W - cs * COLS) / 2;
+        const offY = (H - cs * ROWS) / 2;
+        const x = (e.clientX - rect.left - offX) / cs;
+        const y = (e.clientY - rect.top - offY) / cs;
+        const c = Math.floor(x),
+          r = Math.floor(y);
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+        return { r, c };
+      }
+
+      function applyEdit(e) {
+        const cell = getCell(e);
+        if (!cell) return;
+        const { r, c } = cell;
+        if (editMode === "wall") {
+          if (
+            grid[r][c] === WALL ||
+            (r === agent.r && c === agent.c) ||
+            (r === goal.r && c === goal.c)
+          )
+            return;
+          grid[r][c] = WALL;
+        } else if (editMode === "obstacle") {
+          if (
+            grid[r][c] === WALL ||
+            (r === agent.r && c === agent.c) ||
+            (r === goal.r && c === goal.c)
+          )
+            return;
+          if (obstacles.some((o) => o.r === r && o.c === c)) return;
+          const dirs = [
+            [-1, 0],
+            [1, 0],
+            [0, -1],
+            [0, 1],
+          ];
+          const d = dirs[Math.floor(Math.random() * 4)];
+          obstacles.push({ r, c, dr: d[0], dc: d[1] });
+          updateStats();
+        } else if (editMode === "start") {
+          if (grid[r][c] === WALL || (r === goal.r && c === goal.c)) return;
+          agent = { r, c };
+        } else if (editMode === "goal") {
+          if (grid[r][c] === WALL || (r === agent.r && c === agent.c)) return;
+          goal = { r, c };
+        } else if (editMode === "erase") {
+          if (
+            (r === agent.r && c === agent.c) ||
+            (r === goal.r && c === goal.c)
+          )
+            return;
+          grid[r][c] = EMPTY;
+          obstacles = obstacles.filter((o) => !(o.r === r && o.c === c));
+          updateStats();
+        }
+        if (!running) {
+          path = [];
+          explored = new Set();
+        }
+        draw();
+      }
+
+      canvas.addEventListener("mousedown", (e) => {
+        painting = true;
+        applyEdit(e);
+      });
+      canvas.addEventListener("mousemove", (e) => {
+        if (painting) applyEdit(e);
+      });
+      canvas.addEventListener("mouseup", () => (painting = false));
+      canvas.addEventListener("mouseleave", () => (painting = false));
+      canvas.addEventListener(
+        "touchstart",
+        (e) => {
+          e.preventDefault();
+          painting = true;
+          applyEdit(e.touches[0]);
+        },
+        { passive: false },
+      );
+      canvas.addEventListener(
+        "touchmove",
+        (e) => {
+          e.preventDefault();
+          if (painting) applyEdit(e.touches[0]);
+        },
+        { passive: false },
+      );
+      canvas.addEventListener("touchend", () => (painting = false));
+
+      window.addEventListener("resize", draw);
+
+      generateRooms();
+    </script>
+  </body>
+</html>
